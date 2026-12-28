@@ -34,7 +34,7 @@ The gate retrains only the champion's model type, not all five, which keeps it u
 
 ```
 Internet ─ HTTPS ─> API Gateway ─ VPC link ─> ECS Fargate container ─> S3 (prediction logs, 90 days)
-                    20 requests/s             checks the API key       CloudWatch (container logs, 14 days)
+                    10 requests/s             checks the API key       CloudWatch (container logs, 14 days)
                                               image from ECR, key from Parameter Store
 ```
 
@@ -51,7 +51,8 @@ Internet ─ HTTPS ─> API Gateway ─ VPC link ─> ECS Fargate container ─>
 - The deploy role cannot create or change IAM roles. The three roles come from `infra/bootstrap.yaml`, which a person applies.
 - **Scoring needs an `X-API-Key` header.** Terraform generates the key, and it is kept out of Terraform's state.
   `/health`, `/model-info` and `/docs` are open. `/metrics` is not reachable from the internet.
-- The rate limit covers the whole API, not each caller, so one caller can use it up. Locally there is no limit.
+- The rate limit covers the whole API, not each caller, so one caller can use it up. It is set to what the container
+  can handle ([load test](monitoring.md#load-test)). Locally there is no limit.
 
 ## Prediction logs
 

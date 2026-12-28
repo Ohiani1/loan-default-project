@@ -1,0 +1,5 @@
+# Evidently 0.7.23 does not import under pandas 3, which the model was saved with,
+# so its page is built in an environment of its own.
+evidently==0.7.23
+pandas==2.3.3
+pyarrow==26.0.1

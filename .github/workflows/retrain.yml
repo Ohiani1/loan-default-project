@@ -1,0 +1,55 @@
+name: Retrain
+
+# By hand only: docs/monitoring.md says why drift does not start this by itself.
+# Trains on the data in data/manifest.yaml. If the result beats the champion on the holdout,
+# it pushes a branch with the new model, and opening a pull request from it runs the quality gate.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrain
+
+env:
+  MLFLOW_DISABLE_TELEMETRY: "true"
+
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # to push the branch
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {python-version: "3.13", activate-environment: true}
+      - run: uv pip install -r requirements-ci.txt
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/raw
+          key: raw-${{ hashFiles('data/manifest.yaml') }}
+      - run: python -m training.data
+      - name: Train, and compare with the champion
+        run: |
+          python -m training.retrain > decision.json
+          { echo '```json'; cat decision.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Push the new champion to a branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: retrain/${{ github.run_id }}
+        run: |
+          if git diff --quiet -- models/champion; then
+            echo "The champion stays. Without new data, that is the expected result." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$BRANCH"
+          git add models/champion
+          git commit --quiet -m "Replace the champion with a retrained model"
+          git push "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY" "$BRANCH"
+          # A person opens it. A workflow could only do so after a change to the repository's settings.
+          echo "[Open the pull request]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BRANCH?expand=1)" >> "$GITHUB_STEP_SUMMARY"

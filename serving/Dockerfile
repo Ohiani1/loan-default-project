@@ -29,4 +29,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
 
-CMD ["uvicorn", "serving.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Uvicorn closes idle connections after 5 seconds. The load test caught requests that were sent
+# at that very moment and got no answer, so give callers that reuse connections more time.
+CMD ["uvicorn", "serving.app:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--timeout-keep-alive", "75"]

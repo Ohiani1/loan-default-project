@@ -1,0 +1,96 @@
+name: Drift report
+
+# Every morning: compare the last 7 days of live predictions with the training data,
+# and open, update or close a GitHub issue. By hand: the same, or a drill with made-up traffic.
+on:
+  schedule:
+    - cron: "17 6 * * *" # not on the hour, when GitHub is busiest and drops runs
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: What to check. All but "live" are drills with made-up traffic.
+        type: choice
+        options: [income_drop, monthly_income, bad_fields, none, live]
+        default: income_drop
+
+permissions:
+  contents: read
+
+# Two runs at once could each open an issue.
+concurrency:
+  group: monitoring
+
+env:
+  MLFLOW_DISABLE_TELEMETRY: "true"
+  SCENARIO: ${{ inputs.scenario || 'live' }}
+
+jobs:
+  report:
+    # The live check is skipped until the API runs on AWS. Drills need no AWS.
+    if: (inputs.scenario || 'live') != 'live' || vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      id-token: write # to ask AWS for short-lived credentials
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {python-version: "3.13", activate-environment: true}
+      - run: uv pip install -r requirements-ci.txt
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: env.SCENARIO == 'live'
+        id: aws
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          # The role can deploy. This narrows it to reading the logs for this run.
+          inline-session-policy: >-
+            {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
+            "Action": ["s3:GetObject", "s3:ListBucket"],
+            "Resource": ["arn:aws:s3:::loan-default-predictions-*"]}]}
+      - name: Check the live predictions
+        if: env.SCENARIO == 'live'
+        env:
+          BUCKET: loan-default-predictions-${{ steps.aws.outputs.aws-account-id }}
+        run: python -m monitoring.report "s3://$BUCKET" --out reports
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.SCENARIO != 'live'
+        with:
+          path: data/raw
+          key: raw-${{ hashFiles('data/manifest.yaml') }}
+      - name: Run the drill
+        if: env.SCENARIO != 'live'
+        run: |
+          python -m training.data
+          python -m monitoring.drill "$SCENARIO" --out reports
+
+      - run: cat reports/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open, update or close the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SCENARIO" = live ]; then
+            python -m monitoring.alert reports
+          else
+            python -m monitoring.alert reports --drill "$SCENARIO"
+          fi
+      # After the alert, so that a problem with the page can't hold it back.
+      - name: Draw the Evidently page
+        run: |
+          loans=$(python -c "import json; print(json.load(open('reports/report.json'))['drift']['status'])")
+          if [ "$loans" = "not enough data" ]; then exit 0; fi
+          uv run --no-project --python 3.13 --with-requirements monitoring/requirements-evidently.txt \
+            python -m monitoring.evidently_page reports
+      # Totals only. The rows themselves (current.parquet, logs/) stay out: artifacts are public.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drift-report
+          path: |
+            reports/report.json
+            reports/report.md
+            reports/drift.html
