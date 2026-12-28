@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  One-time setup for the loan default API. Lets GitHub Actions on the main branch deploy with
+  short-lived credentials, so no AWS key is ever stored. Costs nothing by itself.
+
+# This is CloudFormation, not Terraform, because Terraform needs the state bucket and the deploy
+# role to exist first. The roles the container uses are also here, so the deploy role never needs
+# permission to create or change roles.
+
+Parameters:
+  # GitHub puts these numeric IDs in the token for repositories created after 2026-07-15.
+  # They stop someone who later takes over the name from deploying to this account.
+  GitHubSubject:
+    Type: String
+    Default: repo:Ohiani1@78965391/loan-default-project@1515625773:ref:refs/heads/main
+    Description: The only GitHub token subject that may deploy.
+  CreateGitHubProvider:
+    Type: String
+    AllowedValues: ["yes", "no"]
+    Default: "yes"
+    Description: Choose "no" if this account already has an identity provider for GitHub Actions.
+  BudgetEmail:
+    Type: String
+    Default: ""
+    Description: Where to send cost alerts. Leave empty for no alerts.
+  MonthlyBudget:
+    Type: Number
+    Default: 20
+    Description: Monthly budget for the whole account, in USD.
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateGitHubProvider, "yes"]
+  MakeBudget: !Not [!Equals [!Ref BudgetEmail, ""]]
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub loan-default-tfstate-${AWS::AccountId}
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: drop-old-state
+            Status: Enabled
+            NoncurrentVersionExpiration: {NoncurrentDays: 90}
+
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Pulls the image, writes container logs and reads the API key.
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: loan-default-execution
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: read-api-key
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/loan-default/*
+
+  # What the API itself may do: add prediction logs, nothing else.
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: loan-default-task
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+      Policies:
+        - PolicyName: write-prediction-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::loan-default-predictions-${AWS::AccountId}/*
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: loan-default-deploy
+      Description: Used by GitHub Actions on the main branch.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If
+                - MakeProvider
+                - !Ref GitHubProvider
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Terraform manages these. Several have no resource-level permissions for creation.
+              - Sid: Services
+                Effect: Allow
+                Action:
+                  - apigateway:*
+                  - ecr:*
+                  - ecs:*
+                  - logs:*
+                  - servicediscovery:*
+                Resource: "*"
+              - Sid: Network
+                Effect: Allow
+                Action:
+                  - ec2:Describe*
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                  - ec2:*Vpc
+                  - ec2:*VpcAttribute
+                  - ec2:*Subnet
+                  - ec2:*SubnetAttribute
+                  - ec2:*InternetGateway
+                  - ec2:*Route
+                  - ec2:*RouteTable
+                  - ec2:*SecurityGroup
+                  - ec2:*SecurityGroupIngress
+                  - ec2:*SecurityGroupEgress
+                  - ec2:*SecurityGroupRules
+                  - ec2:*NetworkInterface
+                Resource: "*"
+              # Cloud Map creates a private DNS zone on the caller's behalf.
+              - Sid: PrivateDns
+                Effect: Allow
+                Action:
+                  - route53:CreateHostedZone
+                  - route53:DeleteHostedZone
+                  - route53:GetHostedZone
+                  - route53:ListHostedZonesByName
+                  - route53:ChangeResourceRecordSets
+                Resource: "*"
+              - Sid: ProjectBuckets
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::loan-default-*-${AWS::AccountId}
+                  - !Sub arn:${AWS::Partition}:s3:::loan-default-*-${AWS::AccountId}/*
+              - Sid: ApiKey
+                Effect: Allow
+                Action: ssm:*
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/loan-default/*
+              - Sid: FindParameters
+                Effect: Allow
+                Action: ssm:DescribeParameters
+                Resource: "*"
+              - Sid: UseTheContainerRoles
+                Effect: Allow
+                Action: [iam:GetRole, iam:PassRole]
+                Resource: [!GetAtt ExecutionRole.Arn, !GetAtt TaskRole.Arn]
+              # AWS creates these itself the first time an account uses each service.
+              - Sid: ServiceLinkedRoles
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: [ecs.amazonaws.com, ops.apigateway.amazonaws.com]
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: MakeBudget
+    Properties:
+      Budget:
+        BudgetName: loan-default-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudget, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref BudgetEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref BudgetEmail}]
+
+Outputs:
+  DeployRoleArn:
+    Description: Save this as the AWS_ROLE_ARN variable in the GitHub repository. It is not a secret.
+    Value: !GetAtt DeployRole.Arn

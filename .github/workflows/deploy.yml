@@ -1,0 +1,122 @@
+name: Deploy
+
+# Every merge to main: run CI, build the image, apply Terraform, test the live API.
+# By hand: roll back to an earlier image, or pause with 0 containers.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Commit whose image to run again (empty = build this commit)
+        default: ""
+      containers:
+        description: How many containers to run (0 = pause)
+        default: "1"
+
+permissions:
+  contents: read
+
+# Two deployments at once would fight over Terraform's state.
+concurrency:
+  group: aws
+
+jobs:
+  ci:
+    if: inputs.image_tag == '' && inputs.containers != '0'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    # Skipped until infra/bootstrap.yaml has been set up and AWS_ROLE_ARN saved.
+    # `ci` is skipped, not failed, for a rollback or a pause.
+    if: >-
+      !cancelled() && needs.ci.result != 'failure' && needs.ci.result != 'cancelled'
+      && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # No `environment:` here: it would change the token's subject, which bootstrap.yaml checks.
+    permissions:
+      contents: read
+      id-token: write # to ask AWS for short-lived credentials
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+      TF_VAR_region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      TF_VAR_image_tag: ${{ inputs.image_tag || github.sha }}
+      TF_VAR_desired_count: ${{ inputs.containers || '1' }}
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        id: aws
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: {terraform_version: 1.17.3, terraform_wrapper: false}
+      - name: Connect to the Terraform state
+        working-directory: infra
+        env:
+          ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}
+        run: |
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=loan-default-tfstate-$ACCOUNT" \
+            -backend-config="region=$AWS_REGION"
+
+      # The image needs a repository before the service that runs the image can exist.
+      - name: Make sure the image repository exists
+        id: repo
+        working-directory: infra
+        run: |
+          terraform apply -input=false -auto-approve -target=aws_ecr_repository.api
+          echo "url=$(terraform output -raw image_repository)" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      - name: Look for the image
+        id: image
+        run: |
+          if aws ecr describe-images --repository-name loan-default-api \
+              --image-ids "imageTag=$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "$IMAGE_TAG" != "$GITHUB_SHA" ]; then
+            echo "::error::There is no image for $IMAGE_TAG. Only the last 10 are kept."
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.image.outputs.exists != 'true'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.image.outputs.exists != 'true'
+        with:
+          context: .
+          file: serving/Dockerfile
+          push: true
+          provenance: false
+          tags: ${{ steps.repo.outputs.url }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha
+
+      - name: Apply
+        working-directory: infra
+        run: terraform apply -input=false -auto-approve
+      - name: Wait for the new container
+        if: env.TF_VAR_desired_count != '0'
+        working-directory: infra
+        run: |
+          aws ecs wait services-stable --cluster loan-default --services api
+          # ECS goes back to the old version if the new one never gets healthy. That is also "stable".
+          running=$(aws ecs describe-services --cluster loan-default --services api \
+            --query "services[0].deployments[?status=='PRIMARY'].taskDefinition" --output text)
+          if [ "$running" != "$(terraform output -raw task_definition)" ]; then
+            echo "::error::The new version did not start, so ECS rolled back to $running."
+            exit 1
+          fi
+      - name: Test the live API
+        if: env.TF_VAR_desired_count != '0'
+        run: |
+          API_KEY=$(aws ssm get-parameter --name /loan-default/api-key --with-decryption \
+            --query Parameter.Value --output text)
+          echo "::add-mask::$API_KEY"
+          export API_KEY
+          url=$(terraform -chdir=infra output -raw url)
+          python3 serving/smoke_test.py "$url" --wait 180 ${{ inputs.image_tag && '--any-model' || '' }}
+          echo "Live at $url/docs, running \`$IMAGE_TAG\`" >> "$GITHUB_STEP_SUMMARY"

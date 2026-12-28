@@ -1,0 +1,14 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: serving/Dockerfile
+    image: loan-default-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - prediction-logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  prediction-logs:
