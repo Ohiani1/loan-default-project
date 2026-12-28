@@ -33,14 +33,17 @@ variable "use_spot" {
 }
 
 variable "rate_limit" {
-  description = "Requests per second allowed for the whole API; more get a 429."
+  description = <<-EOT
+    Requests per second allowed for the whole API; more get a 429. In the load test, 0.25 vCPU
+    kept up with 15 and queued for seconds at 20. Raise this only together with cpu.
+  EOT
   type        = number
-  default     = 20
+  default     = 10
 }
 
 variable "rate_burst" {
   type    = number
-  default = 40
+  default = 20
 }
 
 variable "api_key_version" {

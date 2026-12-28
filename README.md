@@ -1,6 +1,6 @@
 # Loan default platform
 
-Predicts loan default from application data. Training, serving and CI/CD are here; monitoring comes next.
+Predicts loan default from application data. Training, serving, CI/CD and monitoring are all here.
 
 ## Run it
 
@@ -37,6 +37,17 @@ Merging to `main` deploys to AWS. Setup, cost and rollback are in [docs/deployme
 
 ```bash
 python -m training.quality_gate                     # the same gate CI runs
+```
+
+## Watch it
+
+A daily job compares live loans with the training data and opens a GitHub issue when they drift apart, or when too many requests are refused.
+Limits, retraining and load test results are in [docs/monitoring.md](docs/monitoring.md).
+
+```bash
+python -m monitoring.drill income_drop              # make incomes drop 40%, and see the alert
+docker compose --profile monitoring up --build      # Grafana at http://localhost:3000
+k6 run -e RATE=5,10,15,20 tests/load/predict.js     # load test
 ```
 
 Data: [Lending Club loan dataset for granting models](https://zenodo.org/records/11295916), CC BY 4.0.

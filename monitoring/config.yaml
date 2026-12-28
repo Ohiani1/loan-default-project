@@ -1,0 +1,13 @@
+# Limits for monitoring/report.py. docs/monitoring.md says how they were chosen.
+window_days: 7
+
+drift:
+  # Below this many loans, chance alone moves the PSI of the 51-value state column past 0.05.
+  min_rows: 1000
+  warn: 0.1   # shown in the report
+  alert: 0.2  # raises the alert
+
+quality:
+  min_requests: 100
+  max_rejected: 0.05          # share of requests refused by validation
+  max_outside_training: 0.05  # share of a feature's values that training never saw

@@ -4,5 +4,6 @@
 !training/__init__.py
 !training/schema.py
 !models/champion
+models/champion/reference.parquet
 **/__pycache__
 serving/smoke_test.py

@@ -50,6 +50,10 @@ quality_gate:
   max_cost_vs_no_model: 0.90
   max_drop: 0.002  # the most PR-AUC a change may lose
 
+monitoring:
+  # Training loans exported with the champion, for monitoring/ to compare live data with.
+  reference_rows: 20000
+
 models:
   baseline_prior:
     type: dummy

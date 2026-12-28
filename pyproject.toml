@@ -22,9 +22,10 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["serving", "training"]
+packages = ["monitoring", "serving", "training"]
 
 [tool.setuptools.package-data]
+monitoring = ["*.yaml"]
 training = ["*.yaml"]
 
 [tool.ruff]

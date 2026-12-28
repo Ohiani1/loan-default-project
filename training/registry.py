@@ -20,7 +20,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
 from training.config import DEFAULT_CONFIG, load_config
-from training.data import load_split
+from training.data import load_metadata, load_split
 from training.evaluate import ranking_metrics
 from training.schema import FEATURES, TARGET
 
@@ -137,6 +137,24 @@ def model_card(cfg: dict, version: str) -> dict:
     }
 
 
+def write_reference(cfg: dict, out: Path, card: dict) -> None:
+    """Save a sample of the model's training loans, which monitoring compares live data with.
+
+    It sits next to the model, so a new champion or a rollback brings its own reference.
+    """
+    meta = load_metadata(cfg)
+    months = meta["splits"]["train"]
+    prepared = (meta["raw_md5"], f"{months['first_month']}..{months['last_month']}")
+    if prepared != (card["data_md5"], card["train_months"]):
+        raise SystemExit(
+            f"Version {card['version']} was trained on other data than data/processed holds. "
+            "Check out its data/manifest.yaml and config.yaml, and run training.data first."
+        )
+    train = load_split(cfg, "train")[FEATURES]
+    rows = min(cfg["monitoring"]["reference_rows"], len(train))
+    train.sample(rows, random_state=cfg["seed"]).to_parquet(out / "reference.parquet", index=False)
+
+
 def export(cfg: dict, out: str | Path) -> dict:
     """Copy the champion into a folder that needs neither MLflow's database nor its server."""
     version = champion_version(cfg)
@@ -151,6 +169,7 @@ def export(cfg: dict, out: str | Path) -> dict:
     uri = f"models:/{cfg['mlflow']['registered_model']}/{version}"
     mlflow.artifacts.download_artifacts(uri, dst_path=str(out / "model"))
     card = model_card(cfg, version)
+    write_reference(cfg, out, card)
     (out / "model_card.json").write_text(json.dumps(card, indent=2))
     return card
 
