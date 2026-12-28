@@ -45,9 +45,9 @@ def raw() -> pd.DataFrame:
     return make_raw()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def cfg(tmp_path_factory) -> dict:
-    """A config that points every path at a temp folder and uses small models."""
+    """A config with its own data and registry for each test file, and small models."""
     root = tmp_path_factory.mktemp("platform")
     cfg = copy.deepcopy(load_config())
     (root / "raw").mkdir()
