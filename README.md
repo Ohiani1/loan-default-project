@@ -1,3 +1,42 @@
-# Loan default project
+# Loan default platform
 
-Loan default model with serving, CI/CD and monitoring. The code arrives by pull request.
+Predicts loan default from application data. Training, serving and CI/CD are here; monitoring comes next.
+
+## Run it
+
+```bash
+pip install -e ".[dev]"
+python -m training.data                             # download, verify, validate, split
+python -m training.train                            # compare models, register, try to promote
+python -m training.describe                         # refresh docs/schema.md
+python -m training.registry list
+python -m training.registry promote 2               # only if it beats the champion
+python -m training.registry rollback                # back to the previous champion
+python -m training.registry export models/champion  # model folder for the API
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+pytest && ruff check .
+```
+
+The raw file is about 170 MB, and training takes about two minutes on 4 cores.
+Settings, including the seed, are in `training/config.yaml`. The reasoning is in [docs/training.md](docs/training.md).
+
+## Serve it
+
+```bash
+python -m training.registry export models/champion  # after each promotion or rollback
+docker compose up --build                           # http://localhost:8000/docs
+uvicorn serving.app:app --reload                    # or without Docker
+```
+
+Endpoints, validation and the prediction log are described in [docs/serving.md](docs/serving.md).
+
+## Ship it
+
+Every pull request runs lint, tests, data checks, a Docker build, and a model quality gate that fails if the model gets worse.
+Merging to `main` deploys to AWS. Setup, cost and rollback are in [docs/deployment.md](docs/deployment.md).
+
+```bash
+python -m training.quality_gate                     # the same gate CI runs
+```
+
+Data: [Lending Club loan dataset for granting models](https://zenodo.org/records/11295916), CC BY 4.0.

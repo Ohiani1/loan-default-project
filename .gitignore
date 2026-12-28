@@ -1,0 +1,16 @@
+data/raw/
+data/processed/
+mlflow.db*
+mlartifacts/
+# The champion is committed: merging a change to it is what deploys a model.
+models/*
+!models/champion/
+.terraform/
+*.tfstate*
+*.tfplan
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+logs/

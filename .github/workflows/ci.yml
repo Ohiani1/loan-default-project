@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call: # deploy.yml runs the same checks on main first
+
+permissions:
+  contents: read
+
+env:
+  MLFLOW_DISABLE_TELEMETRY: "true"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv tool run "$(grep '^ruff==' requirements-ci.txt)" check .
+      - run: uv tool run "$(grep '^ruff==' requirements-ci.txt)" format --check .
+      - run: uv tool run --from actionlint-py==1.7.12.25 actionlint
+      - run: uv tool run cfn-lint==1.64.0 infra/bootstrap.yaml
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run: {working-directory: infra}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: {terraform_version: 1.17.3, terraform_wrapper: false}
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test # against a fake AWS
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {python-version: "3.13", activate-environment: true}
+      - run: uv pip install -r requirements-ci.txt
+      - run: pytest
+
+  model:
+    name: data checks and quality gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {python-version: "3.13", activate-environment: true}
+      - run: uv pip install -r requirements-ci.txt
+
+      # The dataset is public, so CI downloads it instead of keeping it in git.
+      # The manifest holds the md5, so a new dataset gets a new cache entry.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/raw
+          key: raw-${{ hashFiles('data/manifest.yaml') }}
+      - name: Check the real data's md5, schema and ranges, then split it
+        run: python -m training.data
+
+      - name: Get the champion from the target branch
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE"
+          if git cat-file -e "$BASE:models/champion/model_card.json"; then
+            mkdir -p "$RUNNER_TEMP/base"
+            git archive "$BASE" models/champion | tar -x -C "$RUNNER_TEMP/base"
+            echo "BASELINE=--baseline=$RUNNER_TEMP/base/models/champion" >> "$GITHUB_ENV"
+          else
+            echo "The target branch has no champion yet, so there is nothing to compare with."
+          fi
+      - name: Quality gate
+        run: python -m training.quality_gate ${BASELINE:+"$BASELINE"} --summary "$GITHUB_STEP_SUMMARY"
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: serving/Dockerfile
+          load: true
+          tags: loan-default-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run it with the memory it gets on AWS, and call it
+        env:
+          API_KEY: only-for-this-test
+        run: |
+          docker run -d --name api -p 8000:8000 -e API_KEY --memory 512m --cpus 0.25 loan-default-api:ci
+          python3 serving/smoke_test.py http://127.0.0.1:8000 --wait 120 || { docker logs api; exit 1; }
+          docker images loan-default-api

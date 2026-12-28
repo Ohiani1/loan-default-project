@@ -1,0 +1,34 @@
+{
+  "name": "loan-default",
+  "version": "1",
+  "run_id": "799a7db4295f4843a0928ac5bcd1ac62",
+  "model_type": "lightgbm_unweighted",
+  "trained_at": "2026-12-28T19:20:24+00:00",
+  "threshold": 0.24301398953204673,
+  "features": [
+    "revenue",
+    "dti_n",
+    "loan_amnt",
+    "fico_n",
+    "emp_length",
+    "purpose",
+    "home_ownership_n",
+    "addr_state"
+  ],
+  "data_md5": "b019384d6bc65bf2a3e839362e4ff502",
+  "train_months": "2007-06..2014-12",
+  "holdout_months": "2015-01..2015-12",
+  "holdout_metrics": {
+    "pr_auc": 0.32873511947761447,
+    "pr_auc_lift": 1.628640048731983,
+    "roc_auc": 0.6705986041611341,
+    "brier": 0.15212814203086755,
+    "default_rate": 0.2018463930894731,
+    "recall": 0.37987124350280993,
+    "precision": 0.34639351361755366,
+    "decline_rate": 0.2213541458634564,
+    "approved_default_rate": 0.16075440726364926,
+    "cost_per_loan": 0.5201907637740552,
+    "cost_vs_no_model": 0.859053850821878
+  }
+}

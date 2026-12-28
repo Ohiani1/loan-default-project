@@ -1,0 +1,8 @@
+# Send only what serving/Dockerfile copies.
+*
+!serving
+!training/__init__.py
+!training/schema.py
+!models/champion
+**/__pycache__
+serving/smoke_test.py

@@ -1,0 +1,66 @@
+{
+  "dataframe_split": {
+    "columns": [
+      "revenue",
+      "dti_n",
+      "loan_amnt",
+      "fico_n",
+      "emp_length",
+      "purpose",
+      "home_ownership_n",
+      "addr_state"
+    ],
+    "data": [
+      [
+        22000.0,
+        14.29,
+        7500.0,
+        662.0,
+        "< 1 year",
+        "debt_consolidation",
+        "OWN",
+        "MA"
+      ],
+      [
+        20000.0,
+        12.9,
+        6000.0,
+        697.0,
+        "< 1 year",
+        "debt_consolidation",
+        "RENT",
+        "CT"
+      ],
+      [
+        30000.0,
+        3.72,
+        4400.0,
+        697.0,
+        "2 years",
+        "debt_consolidation",
+        "MORTGAGE",
+        "NJ"
+      ],
+      [
+        36000.0,
+        3.27,
+        1200.0,
+        707.0,
+        "< 1 year",
+        "other",
+        "RENT",
+        "TX"
+      ],
+      [
+        28000.0,
+        3.51,
+        5000.0,
+        672.0,
+        "< 1 year",
+        "other",
+        "RENT",
+        "NJ"
+      ]
+    ]
+  }
+}

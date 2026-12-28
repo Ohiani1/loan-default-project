@@ -1,0 +1,10 @@
+# Pins the exact raw file. To move to new data, change this file and commit it:
+# every MLflow run logs the md5, so a run can always be traced to its data.
+name: lending-club-granting
+source: https://zenodo.org/records/11295916
+doi: 10.5281/zenodo.11295916
+license: CC BY 4.0
+version: "0.1"
+url: https://zenodo.org/api/records/11295916/files/LC_loans_granting_model_dataset.csv/content
+filename: LC_loans_granting_model_dataset.csv
+md5: b019384d6bc65bf2a3e839362e4ff502

@@ -1,0 +1,160 @@
+{
+  "data": {
+    "dataset": "lending-club-granting",
+    "dataset_version": "0.1",
+    "raw_md5": "b019384d6bc65bf2a3e839362e4ff502",
+    "raw_rows": 1347681,
+    "rows_dropped": {
+      "revenue": 0,
+      "dti_n": 0,
+      "loan_amnt": 0,
+      "fico_n": 0,
+      "experience_c": 0,
+      "emp_length": 0,
+      "purpose": 0,
+      "home_ownership_n": 0,
+      "addr_state": 0
+    },
+    "split": {
+      "train_start": "2007-01",
+      "holdout_start": "2015-01",
+      "live_start": "2016-01",
+      "cv_folds": [
+        {
+          "start": "2013-01",
+          "end": "2013-07"
+        },
+        {
+          "start": "2013-07",
+          "end": "2014-01"
+        },
+        {
+          "start": "2014-01",
+          "end": "2014-07"
+        },
+        {
+          "start": "2014-07",
+          "end": "2015-01"
+        }
+      ]
+    },
+    "splits": {
+      "train": {
+        "rows": 453804,
+        "default_rate": 0.1702,
+        "first_month": "2007-06",
+        "last_month": "2014-12"
+      },
+      "holdout": {
+        "rows": 375543,
+        "default_rate": 0.2018,
+        "first_month": "2015-01",
+        "last_month": "2015-12"
+      },
+      "live": {
+        "rows": 518334,
+        "default_rate": 0.2242,
+        "first_month": "2016-01",
+        "last_month": "2018-12"
+      }
+    }
+  },
+  "comparison": {
+    "baseline_prior": {
+      "cv_pr_auc": 0.16993128429352605,
+      "cv_pr_auc_lift": 1.0,
+      "cv_roc_auc": 0.5,
+      "cv_brier": 0.14114216055099366,
+      "cv_default_rate": 0.16993128429352605,
+      "cv_pr_auc_std": 0.014768845831030619,
+      "threshold": 0.1623885804628511
+    },
+    "logistic_regression": {
+      "cv_pr_auc": 0.2559706930882284,
+      "cv_pr_auc_lift": 1.5056053033329548,
+      "cv_roc_auc": 0.6454353714637296,
+      "cv_brier": 0.24977292840526863,
+      "cv_default_rate": 0.16993128429352605,
+      "cv_pr_auc_std": 0.024191364841980475,
+      "threshold": 0.6147094096021877
+    },
+    "random_forest": {
+      "cv_pr_auc": 0.2575196788298403,
+      "cv_pr_auc_lift": 1.5140095284292703,
+      "cv_roc_auc": 0.6449968374723936,
+      "cv_brier": 0.2426143183914946,
+      "cv_default_rate": 0.16993128429352605,
+      "cv_pr_auc_std": 0.025683451524518817,
+      "threshold": 0.5647548460819419
+    },
+    "lightgbm": {
+      "cv_pr_auc": 0.26114274769056756,
+      "cv_pr_auc_lift": 1.5349900308847535,
+      "cv_roc_auc": 0.6484838489660906,
+      "cv_brier": 0.2427195081659202,
+      "cv_default_rate": 0.16993128429352605,
+      "cv_pr_auc_std": 0.026508552598532215,
+      "threshold": 0.6182559971947698
+    },
+    "lightgbm_unweighted": {
+      "cv_pr_auc": 0.2612956707618359,
+      "cv_pr_auc_lift": 1.5361911563533164,
+      "cv_roc_auc": 0.6486081962980467,
+      "cv_brier": 0.13564767425109706,
+      "cv_default_rate": 0.16993128429352605,
+      "cv_pr_auc_std": 0.0259671443803111,
+      "threshold": 0.24301398953204673
+    }
+  },
+  "winner": "lightgbm_unweighted",
+  "holdout": {
+    "pr_auc": 0.32873511947761447,
+    "pr_auc_lift": 1.628640048731983,
+    "roc_auc": 0.6705986041611341,
+    "brier": 0.15212814203086755,
+    "default_rate": 0.2018463930894731,
+    "recall": 0.37987124350280993,
+    "precision": 0.34639351361755366,
+    "decline_rate": 0.2213541458634564,
+    "approved_default_rate": 0.16075440726364926,
+    "cost_per_loan": 0.5201907637740552,
+    "cost_vs_no_model": 0.859053850821878
+  },
+  "cost_sensitivity": {
+    "fn_cost_2": {
+      "threshold": 0.3305992452521743,
+      "recall": 0.12780665417799003,
+      "precision": 0.4179284759069928,
+      "decline_rate": 0.06172661985445076,
+      "approved_default_rate": 0.18763090231069185,
+      "cost_per_loan": 0.3880274695574142,
+      "cost_vs_no_model": 0.9611949552782248
+    },
+    "fn_cost_3": {
+      "threshold": 0.24301398953204673,
+      "recall": 0.37987124350280993,
+      "precision": 0.34639351361755366,
+      "decline_rate": 0.2213541458634564,
+      "approved_default_rate": 0.16075440726364926,
+      "cost_per_loan": 0.5201907637740552,
+      "cost_vs_no_model": 0.859053850821878
+    },
+    "fn_cost_5": {
+      "threshold": 0.16218991399939667,
+      "recall": 0.711458800559352,
+      "precision": 0.2762566784655025,
+      "decline_rate": 0.5198259586785002,
+      "approved_default_rate": 0.12129143883854797,
+      "cost_per_loan": 0.6674255677778577,
+      "cost_vs_no_model": 0.8362119296325828
+    }
+  },
+  "promotion": {
+    "version": "1",
+    "previous_champion": null,
+    "min_delta": 0.002,
+    "challenger": 0.32873511947761447,
+    "promoted": true,
+    "reason": "no champion yet"
+  }
+}
