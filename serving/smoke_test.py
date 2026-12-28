@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 CARD = Path(__file__).resolve().parent.parent / "models" / "champion" / "model_card.json"
+STEADY = 10
 LOAN = {
     "revenue": 62000,
     "dti_n": 16.8,
@@ -43,15 +44,24 @@ def check(name: str, got, wanted) -> None:
 
 
 def wait_until_up(base: str, seconds: float, run_id: str | None) -> None:
-    """Wait for a healthy answer from the expected model; the old one may still be draining."""
-    deadline, last = time.monotonic() + seconds, None
+    """Wait for STEADY good answers in a row from the expected model.
+
+    One is not enough: the old container may still be draining, and the first deployment
+    on AWS answered three requests and then gave a 503.
+    """
+    deadline, last, good = time.monotonic() + seconds, None, 0
     while True:
         try:
             last = call(f"{base}/model-info")
             if last[0] == 200 and run_id in (None, last[1]["run_id"]):
-                return
+                good += 1
+                if good == STEADY:
+                    return
+                time.sleep(0.5)
+                continue
         except OSError as e:
             last = e
+        good = 0
         if time.monotonic() > deadline:
             raise SystemExit(f"FAILED: the expected model did not answer in {seconds:g}s ({last})")
         time.sleep(3)
