@@ -75,6 +75,10 @@ resource "aws_service_discovery_service" "api" {
   }
   health_check_custom_config {}
   force_destroy = true
+
+  # AWS never reports the empty block back, so without this every deployment would replace
+  # the registry. The running container is then no longer listed, and the API answers 500.
+  lifecycle { ignore_changes = [health_check_custom_config] }
 }
 
 resource "aws_ecs_service" "api" {
