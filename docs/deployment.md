@@ -32,6 +32,8 @@ The gate retrains only the champion's model type, not all five, which keeps it u
 
 ## Architecture
 
+The whole system is drawn in [architecture.md](architecture.md). This is the AWS part.
+
 ```
 Internet ─ HTTPS ─> API Gateway ─ VPC link ─> ECS Fargate container ─> S3 (prediction logs, 90 days)
                     10 requests/s             checks the API key       CloudWatch (container logs, 14 days)
